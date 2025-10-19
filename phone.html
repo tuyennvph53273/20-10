@@ -1,0 +1,398 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Cây Trái Tim 20/10 - Chuyên Gia FE</title>
+<style>
+  html, body {
+    margin: 0; padding: 0; overflow: hidden; background: #fff;
+    height: 100%; width: 100%; font-family: "Segoe UI", sans-serif;
+  }
+  .wrapper {
+    position: relative; width: 100%; height: 100%;
+    display: flex; justify-content: center; align-items: center;
+    background: #fff; flex-direction: column;
+  }
+  .input-container {
+    display: flex; flex-direction: column; align-items: center;
+    gap: 12px; position: relative; z-index: 20;
+  }
+  .input-container input {
+    padding: 10px; font-size: 16px; border: 2px solid #ff5c93;
+    border-radius: 6px; outline: none; width: 240px; text-align: center;
+  }
+  .click-heart {
+    display: flex; align-items: center; gap: 10px; cursor: pointer;
+    animation: pulse 1.5s infinite; background: #fff; border-radius: 8px;
+    padding: 6px 12px;
+  }
+  .click-heart .heart-icon { color: #ff2f6f; font-size: 36px;
+    text-shadow: 0 0 10px rgba(255,47,111,0.5);
+  }
+  .click-heart .text { font-size: 18px; color: #d33; font-weight: 700; }
+  @keyframes pulse { 0%,100%{transform:scale(1);} 50%{transform:scale(1.12);} }
+
+  canvas { 
+    display: none; 
+    background: #fff; 
+    width: 100vw; 
+    height: 100vh; 
+    z-index: 5; 
+    position: absolute;
+    top: 0; left: 0;
+  }
+
+  .message {
+    position: absolute; 
+    left: 4%; 
+    top: 50%; 
+    transform: translateY(-50%);
+    width: 42%; 
+    max-width: 280px; 
+    font-size: 14px; 
+    color:#333; 
+    line-height:1.6;
+    white-space: pre-line; 
+    text-align: left; 
+    opacity:0; 
+    transition: all .8s cubic-bezier(0.25, 0.46, 0.45, 0.94); 
+    z-index: 30;
+    padding: 15px;
+    background: rgba(255,255,255,0.98);
+    border-radius: 16px;
+    box-shadow: 0 8px 32px rgba(0,0,0,0.12);
+    visibility: hidden;
+  }
+  .message.show { 
+    opacity: 1; 
+    visibility: visible;
+    transform: translateY(-38%) translateX(0);
+  }
+  .typing { border-right: 2px solid #ff5c93; animation: blinkCursor .8s step-end infinite; }
+  @keyframes blinkCursor { from{border-color:#ff5c93;} to{border-color:transparent;} }
+
+  .gif-icon { 
+    position:absolute; 
+    bottom:40px; 
+    left:8%; 
+    transform:translateX(0);
+    display:none; 
+    width:120px; 
+    animation: fadeInUp 1.5s cubic-bezier(0.25, 0.46, 0.45, 0.94) forwards; 
+    z-index: 30;
+  }
+  @keyframes fadeInUp { 
+    from{opacity:0; transform:translateY(50px);} 
+    to{opacity:1; transform:translateY(0);} 
+  }
+
+  /* MOBILE PERFECT */
+  @media (max-width:768px) {
+    .input-container input { width: 280px; font-size:15px; }
+    .click-heart .text { font-size:16px; }
+    .message { left: 5%; width: 45%; font-size: 13px; max-width: 220px; padding: 12px; }
+    .gif-icon { width:100px; bottom:90px; left:43%; }
+  }
+  @media (max-width:480px) {
+    .input-container input { width: 260px; }
+    .message { left: 6%; width: 48%; font-size: 12px; max-width: 130px; padding: 10px; }
+    .gif-icon { width:90px; left:47%; }
+  }
+  @media (max-width:360px) {
+    .input-container input { width: 240px; }
+    .message { left: 8%; width: 50%; font-size: 11px; max-width: 150px; padding: 8px; }
+    .gif-icon { width:80px; left:5%; }
+  }
+</style>
+</head>
+<body>
+  <div class="wrapper">
+    <div class="input-container" id="inputContainer">
+      <input id="nameInput" placeholder="Nhập tên của bạn" />
+      <div id="clickHeart" class="click-heart" title="Bấm để hiện cây">
+        <span class="heart-icon">❤</span>
+        <span class="text">Bấm vào đây</span>
+      </div>
+    </div>
+
+    <canvas id="heartCanvas"></canvas>
+
+    <div id="message" class="message"></div>
+    <img id="gifIcon" class="gif-icon" src="icon.gif" alt="gif" />
+  </div>
+
+<script>
+/*
+  TIMELINE CHUYÊN GIA FE:
+  0-1s: Cây mọc GIỮA
+  1-2s: Lá hiện GIỮA  
+  2-3s: CÂY BAY SANG PHẢI
+  3s: CHỮ XUẤT TRÁI
+  3.7s: GIF
+*/
+
+const canvas = document.getElementById('heartCanvas');
+const ctx = canvas.getContext('2d');
+const clickHeart = document.getElementById('clickHeart');
+const message = document.getElementById('message');
+const gifIcon = document.getElementById('gifIcon');
+const inputContainer = document.getElementById('inputContainer');
+const nameInput = document.getElementById('nameInput');
+
+let staticLeavesFull = [];
+let fallingLeaves = [];
+const SPAWN_INTERVAL = 400;
+const LEAVES_PER_SPAWN = 2;
+let leafSpawnArea = null;
+let colors = [];
+
+// TREE STATES
+let treeX = 0.5; // BẮT ĐẦU GIỮA 50%
+let targetTreeX = 0.75; // CUỐI SANG PHẢI 75%
+
+const messageTemplate = (name) => `Chúc ${name}  tiền nhiều như kẹo, tình chặt như keo, dẻo dai như mèo, mịn màng trắng trẻo và sức khỏe như heo!
+
+Chúc ${name} tay ôm nhiều hoa, giỏ đựng đầy quà, khỏi lo việc nhà, được đi chơi xa, ăn uống thả ga, tiền không phải trả!
+
+Chúc ${name} từ hôm nay sẽ xinh đẹp hơn ngày hôm qua và cứ đẹp mãi không nghỉ ngơi!
+
+Dù có thất bại hay thành công, dù lông bông hay đang làm việc, dù già hay trẻ... thì 20/10 này chúc ${name} luôn vui vẻ và hạnh phúc nhé! ❤️❤️❤️😍😍😍`;
+
+function resizeCanvas(){
+  canvas.width = window.innerWidth;
+  canvas.height = window.innerHeight;
+}
+window.addEventListener('resize', resizeCanvas);
+
+function drawHeart(ctx, x, y, size, color, alpha=1, rot=0){
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(rot);
+  ctx.globalAlpha = alpha;
+  ctx.beginPath();
+  const h = size;
+  ctx.moveTo(0, h/4);
+  ctx.bezierCurveTo(h/2, -h/2, h, h/3, 0, h);
+  ctx.bezierCurveTo(-h, h/3, -h/2, -h/2, 0, h/4);
+  ctx.closePath();
+  ctx.fillStyle = color;
+  ctx.fill();
+  ctx.restore();
+}
+
+function initLeavesStatic(){
+  staticLeavesFull = [];
+  const W = canvas.width, H = canvas.height;
+  const isMobile = window.innerWidth <= 768;
+  const cy = isMobile ? H * 0.4 : H * 0.45;
+  const scale = Math.min(W, H) * (isMobile ? 0.25 : 0.28);
+  colors = ["#ff5c93","#ff8c93","#ffc7a3","#ffd166","#ffb347","#ff8a8a","#ff6347"];
+
+  function inHeart(x, y){
+    const a = x*x + y*y - 1;
+    return Math.pow(a, 3) - x*x*y*y*y <= 0;
+  }
+
+  for(let i=0; i<2500; i++){
+    const nx = Math.random()*2.8 - 1.4;
+    const ny = Math.random()*2.8 - 1.4;
+    if(inHeart(nx, ny)){
+      staticLeavesFull.push({
+        x: 0 + nx * scale, // RELATIVE X - sẽ * treeX sau
+        y: cy - ny * scale,
+        size: Math.random()*12 + 8,
+        color: colors[Math.floor(Math.random()*colors.length)],
+        alpha: 0.95
+      });
+    }
+  }
+}
+
+function initHeartArea(){
+  const W = canvas.width, H = canvas.height;
+  const isMobile = window.innerWidth <= 768;
+  const cy = isMobile ? H * 0.3 : H * 0.35;
+  const scale = Math.min(W, H) * (isMobile ? 0.25 : 0.28);
+  leafSpawnArea = {
+    scale, cy,
+    inHeart: (x,y) => {
+      const a = x*x + y*y - 1;
+      return Math.pow(a,3) - x*x*y*y*y <= 0;
+    }
+  };
+}
+
+function drawTrunkAnimated(progress){
+  const W = canvas.width, H = canvas.height;
+  const TRUNK_X = W * treeX; // DI CHUYỂN THEO treeX
+  const fullH = H * 0.55;
+  const drawH = fullH * progress;
+  const BASE_Y = H * 0.9;
+  const topY = BASE_Y - drawH;
+  ctx.fillStyle = "#5a3520";
+  const bw = W * 0.04, tw = W * 0.015;
+  ctx.beginPath();
+  ctx.moveTo(TRUNK_X - bw/2, BASE_Y);
+  ctx.lineTo(TRUNK_X + bw/2, BASE_Y);
+  ctx.lineTo(TRUNK_X + tw/2, topY);
+  ctx.lineTo(TRUNK_X - tw/2, topY);
+  ctx.closePath();
+  ctx.fill();
+}
+
+function drawStaticLeaves(count){
+  const W = canvas.width;
+  const offsetX = W * treeX; // ÁP DỤNG VỊ TRÍ MỚI
+  for(let i=0; i<count && i<staticLeavesFull.length; i++){
+    const l = staticLeavesFull[i];
+    drawHeart(ctx, offsetX + l.x, l.y, l.size, l.color, l.alpha);
+  }
+}
+
+function spawnFallingLeaves(){
+  const W = canvas.width;
+  const area = leafSpawnArea;
+  if(!area) return;
+  const spawnX = W * treeX; // SPAWN TẠI VỊ TRÍ MỚI
+  for(let i=0;i<LEAVES_PER_SPAWN;i++){
+    const nx = Math.random()*2 - 1;
+    const ny = Math.random()*2 - 1;
+    if(area.inHeart(nx, ny)){
+      fallingLeaves.push({
+        x: spawnX + nx * area.scale,
+        y: area.cy - ny * area.scale,
+        size: Math.random()*10 + 8,
+        color: colors[Math.floor(Math.random() * colors.length)],
+        speedY: Math.random()*1.5 + 0.8,
+        rot: Math.random()*Math.PI*2,
+        rotSpeed: (Math.random()-0.5) * 0.02,
+        alpha: 1
+      });
+    }
+  }
+}
+
+function drawFallingLeaves(){
+  for(let i = fallingLeaves.length - 1; i >= 0; i--){
+    const l = fallingLeaves[i];
+    l.y += l.speedY;
+    l.rot += l.rotSpeed;
+    l.alpha -= 0.003;
+    drawHeart(ctx, l.x, l.y, l.size, l.color, l.alpha, l.rot);
+    if(l.alpha <= 0 || l.y > canvas.height){
+      fallingLeaves.splice(i, 1);
+    }
+  }
+}
+
+// EASE FUNCTIONS CHUYÊN GIA
+function easeInOutCubic(t) {
+  return t < 0.5 ? 4 * t * t * t : (t - 1) * (2 * t - 2) * (2 * t - 2) + 1;
+}
+
+// MAIN ANIMATION
+let animationTime = 0;
+let trunkProgress = 0;
+let leavesShownCount = 0;
+let animationPhase = 0;
+let lastTs = 0;
+
+function animateGrow(ts){
+  if(!lastTs) lastTs = ts;
+  const dt = (ts - lastTs) / 1000; // seconds
+  lastTs = ts;
+  animationTime += dt;
+
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+
+  // TIMELINE CHÍNH XÁC
+  if(animationTime <= 1){ // 0-1s: THÂN MỌC GIỮA
+    trunkProgress = animationTime / 1;
+    treeX = 0.5; // GIỮ GIỮA
+    drawTrunkAnimated(trunkProgress);
+  } 
+  else if(animationTime <= 2){ // 1-2s: LÁ HIỆN GIỮA
+    trunkProgress = 1;
+    leavesShownCount = (animationTime - 1) / 1 * staticLeavesFull.length;
+    treeX = 0.5; // GIỮ GIỮA
+    drawTrunkAnimated(1);
+    drawStaticLeaves(Math.floor(leavesShownCount));
+  }
+  else if(animationTime <= 3){ // 2-3s: DI CHUYỂN PHẢI
+    trunkProgress = 1;
+    leavesShownCount = staticLeavesFull.length;
+    const slideProgress = (animationTime - 2) / 1;
+    treeX = 0.5 + (targetTreeX - 0.5) * easeInOutCubic(slideProgress);
+    drawTrunkAnimated(1);
+    drawStaticLeaves(staticLeavesFull.length);
+  }
+  else { // 3s+: HOÀN THIỆN + LÁ RƠI
+    trunkProgress = 1;
+    leavesShownCount = staticLeavesFull.length;
+    treeX = targetTreeX;
+    drawTrunkAnimated(1);
+    drawStaticLeaves(staticLeavesFull.length);
+    drawFallingLeaves();
+    
+    // SPAWN LÁ RỠI (BẮT ĐẦU TỪ 3s)
+    if(animationTime > 3 && !window.fallingInterval){
+      window.fallingInterval = setInterval(spawnFallingLeaves, SPAWN_INTERVAL);
+    }
+  }
+
+  requestAnimationFrame(animateGrow);
+}
+
+function typeText(el, text, speed=30, done){
+  let i = 0;
+  el.classList.add('typing');
+  const id = setInterval(()=>{
+    el.textContent = text.substring(0, i);
+    i++;
+    if(i > text.length){
+      clearInterval(id);
+      el.classList.remove('typing');
+      if(done) done();
+    }
+  }, speed);
+}
+
+clickHeart.addEventListener('click', () => {
+  const name = nameInput.value.trim();
+  if(!name){
+    alert('Vui lòng nhập tên trước khi bấm!');
+    nameInput.focus();
+    return;
+  }
+
+  inputContainer.style.display = 'none';
+  canvas.style.display = 'block';
+  resizeCanvas();
+
+  initHeartArea();
+  initLeavesStatic();
+
+  // RESET
+  animationTime = 0;
+  trunkProgress = 0;
+  leavesShownCount = 0;
+  fallingLeaves = [];
+  treeX = 0.5;
+
+  lastTs = 0;
+  requestAnimationFrame(animateGrow);
+
+  // TIMELINE CHÍNH XÁC
+  setTimeout(()=>{ // 3s: CHỮ XUẤT
+    message.classList.add('show');
+    typeText(message, messageTemplate(name), 30, ()=>{
+      setTimeout(()=>{ // 3.7s: GIF
+        gifIcon.style.display = 'block'; 
+      }, 700);
+    });
+  }, 3000);
+});
+</script>
+</body>
+</html>
